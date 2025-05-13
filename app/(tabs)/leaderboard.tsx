@@ -1,110 +1,229 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, TouchableOpacity, FlatList, ActivityIndicator, Dimensions, StyleSheet } from 'react-native';
+import { supabase } from '../../components/supabase';
 
-import { Collapsible } from '@/components/Collapsible';
-import { ExternalLink } from '@/components/ExternalLink';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
-import { IconSymbol } from '@/components/ui/IconSymbol';
+const LeaderboardScreen = ({ navigation }: any) => {
+    const [selectedTab, setSelectedTab] = useState('all');
+    const [leaderboardData, setLeaderboardData] = useState<any[]>([]);
+    const [loading, setLoading] = useState(false);
 
-export default function TabTwoScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#D0D0D0', dark: '#353636' }}
-      headerImage={
-        <IconSymbol
-          size={310}
-          color="#808080"
-          name="chevron.left.forwardslash.chevron.right"
-          style={styles.headerImage}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Leaderboard</ThemedText>
-      </ThemedView>
-      <ThemedText>This app includes example code to help you get started.</ThemedText>
-      <Collapsible title="File-based routing">
-        <ThemedText>
-          This app has two screens:{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/explore.tsx</ThemedText>
-        </ThemedText>
-        <ThemedText>
-          The layout file in <ThemedText type="defaultSemiBold">app/(tabs)/_layout.tsx</ThemedText>{' '}
-          sets up the tab navigator.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/router/introduction">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Android, iOS, and web support">
-        <ThemedText>
-          You can open this project on Android, iOS, and the web. To open the web version, press{' '}
-          <ThemedText type="defaultSemiBold">w</ThemedText> in the terminal running this project.
-        </ThemedText>
-      </Collapsible>
-      <Collapsible title="Images">
-        <ThemedText>
-          For static images, you can use the <ThemedText type="defaultSemiBold">@2x</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">@3x</ThemedText> suffixes to provide files for
-          different screen densities
-        </ThemedText>
-        <Image source={require('@/assets/images/react-logo.png')} style={{ alignSelf: 'center' }} />
-        <ExternalLink href="https://reactnative.dev/docs/images">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Custom fonts">
-        <ThemedText>
-          Open <ThemedText type="defaultSemiBold">app/_layout.tsx</ThemedText> to see how to load{' '}
-          <ThemedText style={{ fontFamily: 'SpaceMono' }}>
-            custom fonts such as this one.
-          </ThemedText>
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/versions/latest/sdk/font">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Light and dark mode components">
-        <ThemedText>
-          This template has light and dark mode support. The{' '}
-          <ThemedText type="defaultSemiBold">useColorScheme()</ThemedText> hook lets you inspect
-          what the user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Animations">
-        <ThemedText>
-          This template includes an example of an animated component. The{' '}
-          <ThemedText type="defaultSemiBold">components/HelloWave.tsx</ThemedText> component uses
-          the powerful <ThemedText type="defaultSemiBold">react-native-reanimated</ThemedText>{' '}
-          library to create a waving hand animation.
-        </ThemedText>
-        {Platform.select({
-          ios: (
-            <ThemedText>
-              The <ThemedText type="defaultSemiBold">components/ParallaxScrollView.tsx</ThemedText>{' '}
-              component provides a parallax effect for the header image.
-            </ThemedText>
-          ),
-        })}
-      </Collapsible>
-    </ParallaxScrollView>
-  );
-}
+    const fetchLeaderboard = useCallback(async () => {
+        setLoading(true);
+
+        const now = new Date();
+        let filterDate = null;
+
+        if (selectedTab === 'month') {
+            filterDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        } else if (selectedTab === 'week') {
+            filterDate = new Date(now);
+            filterDate.setDate(now.getDate() - now.getDay());
+        }
+
+        let query = supabase
+            .from('ACTIVITY')
+            .select('duration, distance, step_count, calories_burned, date, userId')
+            .order('distance', { ascending: false });
+
+        if (filterDate) {
+            query = query.gte('date', filterDate.toISOString());
+        }
+
+        const { data: data, error: error } = await query;
+        if (error) {
+            console.error('Error fetching leaderboard data:', error);
+            setLoading(false);
+            return;
+        }
+        const rawData = JSON.parse(JSON.stringify(data)); // deep clone to avoid frozen objects
+        // Sujungiam visa distance kiekvienam user
+        const userDistanceMap: Record<string, number> = {};
+
+        rawData.forEach((record) => {
+            if (userDistanceMap[record.userId]) {
+                userDistanceMap[record.userId] += record.distance;
+            } else {
+                userDistanceMap[record.userId] = record.distance;
+            }
+        });
+
+        // Convert the map to an array of objects
+        let combinedData = Object.entries(userDistanceMap).map(([userId, totalDistance]) => ({
+            userId,
+            totalDistance,
+        }));
+
+        // For each record, query the USER table to get the username.
+        const updatedData = await Promise.all(
+            combinedData.map(async (record) => {
+                const { data: userData, error: userError } = await supabase
+                    .from('USER')
+                    .select('username')
+                    .eq('username', record.userId)
+                    .single();
+
+                if (userError) {
+                    console.error('Error fetching user data for record', record, userError);
+                    return { ...record, username: 'Unknown' };
+                }
+                return { ...record, username: userData.username };
+            })
+        );
+
+        updatedData.sort((a, b) => b.totalDistance - a.totalDistance);
+
+        setLeaderboardData(updatedData || []);
+        setLoading(false);
+    }, [selectedTab]);
+
+    useEffect(() => {
+        fetchLeaderboard();
+    }, [selectedTab, fetchLeaderboard]);
+
+    const renderItem = ({ item, index }: { item: any; index: number }) => (
+        <View style={styles.leaderboardItem}>
+            <Text style={styles.leaderboardRank}>{index + 1}.</Text>
+            <Text style={styles.leaderboardUsername}>{item.username || 'Unknown'}</Text>
+            <Text style={styles.leaderboardScore}>{item.totalDistance.toFixed(1)} km</Text>
+        </View>
+    );
+
+    return (
+        <View style={styles.container}>
+            <Text style={styles.title}>Leaderboard</Text>
+            <View style={styles.tabContainer}>
+                <TouchableOpacity
+                    style={[styles.tab, selectedTab === 'all' && styles.activeTab]}
+                    onPress={() => setSelectedTab('all')}
+                >
+                    <Text style={styles.tabText}>All Time</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                    style={[styles.tab, selectedTab === 'month' && styles.activeTab]}
+                    onPress={() => setSelectedTab('month')}
+                >
+                    <Text style={styles.tabText}>Month</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                    style={[styles.tab, selectedTab === 'week' && styles.activeTab]}
+                    onPress={() => setSelectedTab('week')}
+                >
+                    <Text style={styles.tabText}>Week</Text>
+                </TouchableOpacity>
+            </View>
+            {loading ? (
+                <ActivityIndicator size="large" />
+            ) : (
+                <FlatList
+                    data={leaderboardData}
+                    keyExtractor={(item) => (item.id ? item.id.toString() : Math.random().toString())}
+                    renderItem={renderItem}
+                    ListHeaderComponent={() => (
+                        <View style={styles.leaderboardItem}>
+                            <Text style={styles.leaderboardRankHeader}>Rank</Text>
+                            <Text style={styles.leaderboardUsernameHeader}>Username</Text>
+                            <Text style={styles.leaderboardScoreHeader}>Distance</Text>
+                        </View>
+                    )}
+                />
+            )}
+        </View>
+    );
+};
+
+export default LeaderboardScreen;
+
+import GlobalStyles from '../../assets/styles';
+const { height } = Dimensions.get('window');
+
 
 const styles = StyleSheet.create({
-  headerImage: {
-    color: '#808080',
-    bottom: -90,
-    left: -35,
-    position: 'absolute',
-  },
-  titleContainer: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+    container: {
+        ...GlobalStyles.container,
+        backgroundColor: GlobalStyles.colors.background,
+        padding: 20,
+    },
+    title: {
+        ...GlobalStyles.title,
+        color: GlobalStyles.colors.primary,
+        textAlign: 'center',
+        marginBottom: 20,
+        marginTop: height * 0.1,
+    },
+    tabContainer: {
+        flexDirection: 'row',
+        justifyContent: 'space-around',
+        marginBottom: 20,
+    },
+    tab: {
+        paddingVertical: 8,
+        paddingHorizontal: 16,
+        borderRadius: 20,
+        backgroundColor: GlobalStyles.colors.secondary,
+    },
+    activeTab: {
+        backgroundColor: GlobalStyles.colors.primary,
+    },
+    tabText: {
+        color: GlobalStyles.colors.text,
+        fontWeight: 'bold',
+    },
+    leaderboardItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: GlobalStyles.colors.border,
+        width: '100%',
+    },
+    leaderboardRank: {
+        width: 40,
+        textAlign: 'center',
+        fontWeight: 'bold',
+        //color: GlobalStyles.colors.primary,
+    },
+    leaderboardRankHeader: {
+        fontSize: 20,
+        textAlign: 'left',
+        fontWeight: 'bold',
+        color: GlobalStyles.colors.primary,
+    },
+    leaderboardUsername: {
+        fontSize: 16,
+        //color: GlobalStyles.colors.primary,
+        textAlign: 'left',
+        paddingHorizontal: 10,
+        paddingRight: 45,
+    },
+    leaderboardUsernameHeader: {
+        fontSize: 20,
+        textAlign: 'left',
+        fontWeight: 'bold',
+        color: GlobalStyles.colors.primary,
+        paddingRight: 45,
+    },
+    leaderboardScore: {
+        width: 90,
+        textAlign: 'left',
+        fontSize: 16,
+        //color: GlobalStyles.colors.primary,
+
+    },
+    leaderboardScoreHeader: {
+        width: 90,
+        fontSize: 20,
+        textAlign: 'left',
+        fontWeight: 'bold',
+        color: GlobalStyles.colors.primary,
+    },
+    buttonContainer: {
+        ...GlobalStyles.buttonContainer,
+    },
+    button: {
+        ...GlobalStyles.button,
+    },
+    buttonText: {
+        ...GlobalStyles.buttonText,
+    },
 });

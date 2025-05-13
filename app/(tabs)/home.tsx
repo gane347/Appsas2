@@ -15,6 +15,7 @@ import { Pedometer } from 'expo-sensors';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import Alert, { ALERT_TYPE, Toast, AlertNotificationRoot } from 'react-native-alert-notification';
 //import { StepNotifications } from '../StepNotifications';
+import { router } from 'expo-router';
 
 export default function TabTwoScreen() {
     const [isPedometerAvailable, setIsPedometerAvailable] = useState('checking');
@@ -314,10 +315,10 @@ export default function TabTwoScreen() {
                                         placeholder="Search..."
                                         value={searchText}
                                         onChangeText={setSearchText}
-                                        onSubmitEditing={() => navigation.navigate('Profile', { username: searchText })}
+                                        onSubmitEditing={() => router.push(`/profile?username=${searchText}`)}
                                         returnKeyType="search"
                                       />
-                                      <Icon name="magnify" size={25} onPress={() => navigation.navigate('Profile', { username: searchText })} />
+                                      <Icon name="magnify" size={25} onPress={() => router.push(`/profile?username=${searchText}`)} />
                                   </View>
                               </View>
                               <View style={{ padding: 0 }}>
@@ -342,7 +343,7 @@ export default function TabTwoScreen() {
                       renderItem={({ item: post }) => (
                           <View style={styles.postContainer}>
                               <Text style={styles.postTitle}>{post.title || 'Untitled'}</Text>
-                              <TouchableOpacity style={{flexDirection: 'row'}} onPress={() => navigation.navigate('Profile', { username: post.user })}>
+                              <TouchableOpacity style={{flexDirection: 'row'}} onPress={() => router.push(`/profile?username=${searchText}`)}>
                                   <Image source={{ uri: post.USER?.picture_url }} style={{width: 20, height: 20, borderRadius: 50}} />
                                   <Text style={styles.postUser}>@{post.user}</Text>
                                   <Text style={styles.postUser}>{post.ACTIVITY?.date || 'No date'}</Text>

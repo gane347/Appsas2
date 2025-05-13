@@ -38,7 +38,7 @@ const LoginScreen = ({ navigation }: any) => {
             console.log('Error restoring session:', error);
           } else if (data.session) {
             console.log('User session restored:', data.session.user);
-            navigation.replace('Home');
+            router.replace('/(tabs)/home');
           }
         }
       } catch (error) {

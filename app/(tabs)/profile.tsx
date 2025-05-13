@@ -1,110 +1,662 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, Image, TouchableOpacity, ActivityIndicator, FlatList, StyleSheet } from 'react-native';
+import { supabase } from '../../components/supabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { router, useLocalSearchParams } from 'expo-router';
 
-import { Collapsible } from '@/components/Collapsible';
-import { ExternalLink } from '@/components/ExternalLink';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
-import { IconSymbol } from '@/components/ui/IconSymbol';
+const ProfileScreen = ({ route, navigation }: any) => {
+  const [viewerUsername, setViewerUsername] = useState<string | null>(null);
+  const [profileUsername, setProfileUsername] = useState<string | null>(null);
+  const [isOwnProfile, setIsOwnProfile] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [userInfo, setUserInfo] = useState<any>(null);
+  const [stats, setStats] = useState({
+    distance: 0,
+    steps: 0,
+    calories: 0
+  });
+  const [posts, setPosts] = useState([]);
+  const [likedPosts, setLikedPosts] = useState(new Set());
+  const { username: username } = useLocalSearchParams();
 
-export default function TabTwoScreen() {
+
+  // Combined useEffect for initial data loading
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadProfileData = async () => {
+      try {
+        setLoading(true);
+
+        // 1. Get the authenticated user
+        const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+        if (userError || !user) {
+          console.log('Error fetching authenticated user:', userError);
+          setProfileUsername("User not found");
+          setLoading(false);
+          return;
+        }
+
+        // 2. Get the viewer's username
+        const viewerUsernameData = await getCurrentUsername(user.email);
+        setViewerUsername(viewerUsernameData);
+
+        // 3. Determine which profile to show (from route params or default to current user)
+        // Safely access route parameters
+        const targetUsername = profileUsername || viewerUsernameData;
+        setProfileUsername(targetUsername);
+        setIsOwnProfile(targetUsername === viewerUsernameData);
+
+        if (targetUsername) {
+          // 4. Fetch user profile data (name, picture)
+          await fetchUserProfile(targetUsername);
+
+          // 5. Fetch user statistics
+          await fetchStats(targetUsername);
+
+          // 6. Fetch posts and likes
+          await fetchPostsAndLikes(targetUsername, viewerUsernameData);
+        }
+      } catch (error) {
+        console.error('Error loading profile data:', error);
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadProfileData();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Helper function to get username from email
+  const getCurrentUsername = async (email: string) => {
+    const { data, error } = await supabase
+      .from('USER')
+      .select('username')
+      .eq('email', email)
+      .single();
+    return data?.username || null;
+  };
+
+  // Helper function to fetch user profile
+  const fetchUserProfile = async (username: string) => {
+    const { data, error } = await supabase
+      .from('USER')
+      .select('name, picture_url')
+      .eq('username', username)
+      .single();
+
+    if (!error && data) {
+      setUserInfo(data);
+    } else {
+      console.error('Error fetching user profile:', error);
+    }
+  };
+
+  // Helper function to fetch user statistics
+  const fetchStats = async (username: string) => {
+    const { data, error } = await supabase
+      .from('ACTIVITY')
+      .select('distance, step_count, calories_burned')
+      .eq('userId', username);
+
+    if (error || !data) {
+      console.error('Error fetching user stats:', error);
+      return;
+    }
+
+    const totals = data.reduce(
+      (acc, activity) => ({
+        distance: acc.distance + (activity.distance || 0),
+        steps: acc.steps + (activity.step_count || 0),
+        calories: acc.calories + (activity.calories_burned || 0)
+      }),
+      { distance: 0, steps: 0, calories: 0 }
+    );
+
+    setStats(totals);
+  };
+
+  // Helper function to fetch posts and likes
+  const fetchPostsAndLikes = async (profileUser: string, viewerUser: string) => {
+    try {
+      let publicPosts = [];
+      let friendPosts = [];
+      let privatePosts = [];
+
+      // Fetch appropriate posts based on relationship
+      if (!isOwnProfile) {
+        // Public posts (visible to everyone)
+        const { data: pubData, error: publicPostsError } = await supabase
+          .from('POST')
+          .select(`
+            *,
+            ACTIVITY (
+              duration,
+              step_count,
+              distance,
+              calories_burned,
+              date
+            ),
+            USER (
+              picture_url
+            )
+          `)
+          .eq('user', profileUser)
+          .eq('visibility', 3);
+
+        if (publicPostsError) {
+          console.error('Error fetching public posts:', publicPostsError);
+        } else {
+          publicPosts = pubData || [];
+        }
+
+        // Check friendship status to determine if friend posts should be fetched
+        const { data: friendship, error: friendError } = await supabase
+          .from('FRIEND')
+          .select('user1, user2')
+          .or(`user1.eq.${viewerUser},user2.eq.${viewerUser}`)
+          .eq('status', 'accepted');
+
+        const isFriend = friendship?.some(
+          (relation) =>
+            (relation.user1 === viewerUser && relation.user2 === profileUser) ||
+            (relation.user2 === viewerUser && relation.user1 === profileUser)
+        );
+
+        if (isFriend) {
+          // Friend posts (visible to friends only)
+          const { data: friendData, error: friendPostsError } = await supabase
+            .from('POST')
+            .select(`
+              *,
+              ACTIVITY (
+                duration,
+                step_count,
+                distance,
+                calories_burned,
+                date
+              ),
+              USER (
+                picture_url
+              )
+            `)
+            .eq('user', profileUser)
+            .eq('visibility', 2);
+
+          if (friendPostsError) {
+            console.error('Error fetching friend posts:', friendPostsError);
+          } else {
+            friendPosts = friendData || [];
+          }
+        }
+      } else {
+        // If viewing own profile, fetch all posts
+        const { data: privData, error: privatePostsError } = await supabase
+          .from('POST')
+          .select(`
+            *,
+            ACTIVITY (
+              duration,
+              step_count,
+              distance,
+              calories_burned,
+              date
+            ),
+            USER (
+              picture_url
+            )
+          `)
+          .eq('user', profileUser);
+
+        if (privatePostsError) {
+          console.error('Error fetching profile posts:', privatePostsError);
+        } else {
+          privatePosts = privData || [];
+        }
+      }
+
+      // Combine and deduplicate posts
+      const combinedPosts = [...publicPosts, ...friendPosts, ...privatePosts];
+      const uniquePostsMap = new Map();
+      combinedPosts.forEach(post => {
+        uniquePostsMap.set(post.id, post);
+      });
+
+      const uniquePosts = Array.from(uniquePostsMap.values());
+      uniquePosts.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+      setPosts(uniquePosts);
+
+      // Fetch liked posts for the viewer
+      if (viewerUser) {
+        const { data: likesData, error: likesError } = await supabase
+          .from('LIKE')
+          .select('post')
+          .eq('user', viewerUser);
+
+        if (likesError) {
+          console.log('Error fetching likes:', likesError);
+        } else {
+          const likedPostIds = new Set(likesData.map(like => like.post));
+          setLikedPosts(likedPostIds);
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching posts and likes:', error);
+    }
+  };
+
+  // Handle like/unlike toggle
+  const toggleLike = async (postId) => {
+    if (!viewerUsername) return; // Ensure the user is logged in
+
+    try {
+      // Check if the post is already liked
+      if (likedPosts.has(postId)) {
+        // Unlike the post: Delete the like
+        await supabase
+          .from('LIKE')
+          .delete()
+          .eq('post', postId)
+          .eq('user', viewerUsername);
+
+        setLikedPosts(prev => {
+          const updated = new Set(prev);
+          updated.delete(postId); // Remove the like
+          return updated;
+        });
+      } else {
+        // Like the post: Insert a like
+        await supabase
+          .from('LIKE')
+          .insert([{ post: postId, user: viewerUsername }]);
+
+        setLikedPosts(prev => {
+          const updated = new Set(prev);
+          updated.add(postId); // Add the like
+          return updated;
+        });
+      }
+    } catch (error) {
+      console.error('Error toggling like:', error);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    await AsyncStorage.multiRemove(['rememberUser', 'userSession']);
+    router.replace('/');
+  };
+
+  // Friend Button Component
+  const FriendButton = () => {
+    const [buttonText, setButtonText] = useState('Add Friend');
+    const [disabled, setDisabled] = useState(false);
+
+    useEffect(() => {
+      const checkFriendshipStatus = async () => {
+        if (!viewerUsername || !profileUsername) return;
+
+        const { data: existing, error } = await supabase
+          .from('FRIEND')
+          .select('*')
+          .or(`and(user1.eq.${viewerUsername},user2.eq.${profileUsername}),and(user1.eq.${profileUsername},user2.eq.${viewerUsername})`)
+          .maybeSingle();
+
+        if (existing) {
+          if (existing.status === 'pending') {
+            setButtonText('Request Sent');
+            setDisabled(true);
+          } else if (existing.status === 'accepted') {
+            setButtonText('Already Friends');
+            setDisabled(true);
+          }
+        }
+      };
+
+      checkFriendshipStatus();
+    }, [viewerUsername, profileUsername]);
+
+    const sendFriendRequest = async () => {
+      if (!viewerUsername || !profileUsername) return;
+
+      const { error: insertError } = await supabase
+        .from('FRIEND')
+        .insert([
+          { user1: viewerUsername, user2: profileUsername, status: 'pending' }
+        ]);
+
+      if (!insertError) {
+        setButtonText('Request Sent');
+        setDisabled(true);
+      } else {
+        console.error('Error sending friend request:', insertError);
+      }
+    };
+
+    return (
+      <TouchableOpacity style={styles.button} onPress={sendFriendRequest} disabled={disabled}>
+        <Text style={styles.buttonText}>{buttonText}</Text>
+      </TouchableOpacity>
+    );
+  };
+
+  // Function to navigate to friends list with correct parameters
+  const navigateToFriendsList = () => {
+    // Make sure we're passing the current profile's username, not the viewer's
+    router.navigate('friendsList', { username: profileUsername });
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#D0D0D0', dark: '#353636' }}
-      headerImage={
-        <IconSymbol
-          size={310}
-          color="#808080"
-          name="chevron.left.forwardslash.chevron.right"
-          style={styles.headerImage}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Profile</ThemedText>
-      </ThemedView>
-      <ThemedText>This app includes example code to help you get started.</ThemedText>
-      <Collapsible title="File-based routing">
-        <ThemedText>
-          This app has two screens:{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/explore.tsx</ThemedText>
-        </ThemedText>
-        <ThemedText>
-          The layout file in <ThemedText type="defaultSemiBold">app/(tabs)/_layout.tsx</ThemedText>{' '}
-          sets up the tab navigator.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/router/introduction">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Android, iOS, and web support">
-        <ThemedText>
-          You can open this project on Android, iOS, and the web. To open the web version, press{' '}
-          <ThemedText type="defaultSemiBold">w</ThemedText> in the terminal running this project.
-        </ThemedText>
-      </Collapsible>
-      <Collapsible title="Images">
-        <ThemedText>
-          For static images, you can use the <ThemedText type="defaultSemiBold">@2x</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">@3x</ThemedText> suffixes to provide files for
-          different screen densities
-        </ThemedText>
-        <Image source={require('@/assets/images/react-logo.png')} style={{ alignSelf: 'center' }} />
-        <ExternalLink href="https://reactnative.dev/docs/images">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Custom fonts">
-        <ThemedText>
-          Open <ThemedText type="defaultSemiBold">app/_layout.tsx</ThemedText> to see how to load{' '}
-          <ThemedText style={{ fontFamily: 'SpaceMono' }}>
-            custom fonts such as this one.
-          </ThemedText>
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/versions/latest/sdk/font">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Light and dark mode components">
-        <ThemedText>
-          This template has light and dark mode support. The{' '}
-          <ThemedText type="defaultSemiBold">useColorScheme()</ThemedText> hook lets you inspect
-          what the user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Animations">
-        <ThemedText>
-          This template includes an example of an animated component. The{' '}
-          <ThemedText type="defaultSemiBold">components/HelloWave.tsx</ThemedText> component uses
-          the powerful <ThemedText type="defaultSemiBold">react-native-reanimated</ThemedText>{' '}
-          library to create a waving hand animation.
-        </ThemedText>
-        {Platform.select({
-          ios: (
-            <ThemedText>
-              The <ThemedText type="defaultSemiBold">components/ParallaxScrollView.tsx</ThemedText>{' '}
-              component provides a parallax effect for the header image.
-            </ThemedText>
-          ),
-        })}
-      </Collapsible>
-    </ParallaxScrollView>
+    <View style={styles.profileContainer}>
+      <FlatList
+        data={posts}
+        style={{ width: '100%', paddingHorizontal: 20, marginBottom: 40}}
+        keyExtractor={(item) => item.id.toString()}
+        ListHeaderComponent={
+          <>
+            <View style={{flexDirection: 'row', margin: 'auto'}}>
+              {userInfo?.picture_url && (
+                <Image source={{ uri: userInfo.picture_url }} style={styles.profileImage} />
+              )}
+              <View>
+                <Text style={styles.title}>{userInfo?.name}</Text>
+                <Text style={[styles.title, {fontSize: 25, top: -5}]}>@{profileUsername}</Text>
+              </View>
+            </View>
+
+            <View style={styles.statsContainer}>
+              <View style={styles.statCard}>
+                <Icon name="run" size={24} color="#4CAF50" />
+                <Text style={styles.statLabel}>Distance</Text>
+                <Text style={styles.statValue}>{stats.distance.toFixed(2)} km</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Icon name="fire" size={24} color="#F44336" />
+                <Text style={styles.statLabel}>Calories</Text>
+                <Text style={styles.statValue}>{stats.calories.toFixed(2)} cal</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Icon name="walk" size={24} color="#2196F3" />
+                <Text style={styles.statLabel}>Steps</Text>
+                <Text style={styles.statValue}>{stats.steps.toFixed(0)}</Text>
+              </View>
+            </View>
+
+            {isOwnProfile ? (
+              <View style={[styles.statsContainer, { padding: 0 }]}>
+                <TouchableOpacity style={styles.button} onPress={navigateToFriendsList}>
+                  <Text style={styles.buttonText}>View Friends</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.button} onPress={() => router.push('/settings')}>
+                  <Text style={styles.buttonText}>Settings</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.button, { backgroundColor: '#f44336' }]} onPress={handleLogout}>
+                  <Text style={styles.buttonText}>Log out</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={[styles.statsContainer, { padding: 0 }]}>
+                <TouchableOpacity style={styles.button} onPress={navigateToFriendsList}>
+                  <Text style={styles.buttonText}>View Friends</Text>
+                </TouchableOpacity>
+                <FriendButton />
+              </View>
+            )}
+            {loading && <Text style={styles.statText}>Loading posts...</Text>}
+          </>
+        }
+        renderItem={({ item: post }) => (
+          <View style={styles.postContainer}>
+            <Text style={styles.postTitle}>{post.title || 'Untitled'}</Text>
+            <TouchableOpacity style={{flexDirection: 'row'}} onPress={() => router.push('/(tabs)/profile', { username: post.user })}>
+              <Image source={{ uri: post.USER?.picture_url }} style={{width: 20, height: 20, borderRadius: 50}} />
+              <Text style={styles.postUser}>@{post.user}</Text>
+              <Text style={styles.postUser}>{post.ACTIVITY?.date || 'No date'}</Text>
+            </TouchableOpacity>
+            <Text style={styles.postDescription}>{post.description || 'No description'}</Text>
+
+            {/* Activity Data */}
+            <View style={styles.activityContainer}>
+              <Text style={styles.activityText}>⏱ {post.ACTIVITY?.duration || 'N/A'} mins</Text>
+              <Text style={styles.activityText}>🚶‍♂️ {post.ACTIVITY?.step_count} steps</Text>
+              <Text style={styles.activityText}>📏 {post.ACTIVITY?.distance.toFixed(2) || 'N/A'} km</Text>
+              <Text style={styles.activityText}>🔥 {post.ACTIVITY?.calories_burned} cal</Text>
+            </View>
+
+            {/* Like button */}
+            <TouchableOpacity style={styles.likesRow} onPress={() => toggleLike(post.id)}>
+              <Icon
+                name={likedPosts.has(post.id) ? 'cards-heart' : 'cards-heart-outline'}
+                size={20}
+                style={styles.icon}
+              />
+              <Text style={styles.likesText}>
+                {post.likes + (likedPosts.has(post.id) ? 1 : 0)} {/* Update likes count dynamically */}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      />
+    </View>
   );
-}
+};
+
+export default ProfileScreen;
+
+import GlobalStyles from '../../assets/styles';
 
 const styles = StyleSheet.create({
-  headerImage: {
-    color: '#808080',
-    bottom: -90,
-    left: -35,
-    position: 'absolute',
+  profileContainer: {
+    ...GlobalStyles.container,
+    backgroundColor: GlobalStyles.colors.background,
+    padding: 0,
   },
-  titleContainer: {
+  title: {
+    ...GlobalStyles.title,
+    color: GlobalStyles.colors.primary,
+    left: 0,
+    right: 0,
+    top: 25,
+    textAlign: 'center',
+  },
+  infoContainer: {
+    width: '100%',
+    padding: 20,
+    backgroundColor: GlobalStyles.colors.white,
+    borderRadius: 10,
+    marginBottom: 20,
+  },
+  infoText: {
+    fontSize: 18,
+    //color: GlobalStyles.colors.primary,
+    fontWeight: '500',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+navBar: {
+      ...GlobalStyles.navBar,
+  },
+  navBarButton: {
+      ...GlobalStyles.navBarButton,
+
+  },
+  navBarButtonText: {
+      ...GlobalStyles.navBarButtonText,
+  },
+  buttonContainer: {
+    ...GlobalStyles.buttonContainer,
+  },
+  button: {
+    ...GlobalStyles.button,
+    width: '30%',
+    margin: 'auto',
+  },
+  buttonText: {
+    ...GlobalStyles.buttonText,
+    whiteSpace: 'nowrap',
+    fontSize: 11,
+  },
+  linkText: {
+    ...GlobalStyles.linkText,
+    marginTop: 10,
+  },
+  statsContainer: {
+      width: '100%',
+      padding: 20,
+      //backgroundColor: GlobalStyles.colors.primary,
+      borderColor: GlobalStyles.colors.primary,
+      borderWidth: 5,
+      borderRadius: 20,
+      flexDirection: 'row',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        marginVertical: 10,
+    },
+    statCard: {
+      flex: 1,
+      alignItems: 'center',
+      backgroundColor: '#fff',
+      marginHorizontal: 6,
+      paddingVertical: 16,
+      borderRadius: 12,
+      elevation: 3,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.1,
+      shadowRadius: 4,
+    },
+
+    statLabel: {
+      marginTop: 8,
+      fontSize: 14,
+      color: '#666',
+    },
+
+    statValue: {
+      fontSize: 16,
+      fontWeight: 'bold',
+      marginTop: 4,
+      color: '#333',
+    },
+  statText: {
+      fontSize: 18,
+      //color: GlobalStyles.colors.primary,
+      fontWeight: '500',
+      marginBottom: 10,
+      textAlign: 'center',
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: '#ccc',
+      borderRadius: 8,
+      padding: 10,
+      marginBottom: 16,
+      fontSize: 16,
+      backgroundColor: '#fff',
+    },
+    profileImage: {
+      width: 100,
+      height: 100,
+      borderRadius: 50,
+      margin: 'auto',
+      marginTop: 20,
+    },
+
+    settingLabel: {
+      fontSize: 16,
+      marginBottom: 4,
+      color: '#444',
+    },
+  activityItem: {
+    backgroundColor: '#e6e6e6',
+    padding: 15,
+    borderRadius: 10,
+    marginBottom: 10,
+  },
+  activityText: {
+    fontSize: 14,
+    color: '#333',
+  },
+  scroller: {
+  padding: 10,
+  margin: 0,
+  width: "100%",
+  },
+  postContainer: {
+          backgroundColor: '#fff',
+          padding: 16,
+          marginVertical: 8,
+          marginHorizontal: 16,
+          borderRadius: 12,
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.1,
+          shadowRadius: 6,
+          elevation: 3,
+          marginBottom: 20,
+        },
+        postTitle: {
+          fontSize: 20,
+          fontWeight: 'bold',
+          marginBottom: 4,
+          color: '#333',
+        },
+        postUser: {
+          fontSize: 14,
+          color: '#777',
+          marginBottom: 8,
+          marginLeft: 10,
+        },
+        postDescription: {
+          fontSize: 16,
+          color: '#555',
+          marginBottom: 12,
+        },
+        likesRow: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          marginTop: 8,
+        },
+        icon: {
+          color: '#e91e63',
+          marginRight: 6,
+        },
+        likesText: {
+          fontSize: 14,
+          color: '#333',
+        },
+  friendCard: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    padding: 12,
+    backgroundColor: '#fff',
+    marginBottom: 10,
+    borderRadius: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
+
+  friendAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    marginRight: 12,
+  },
+
+  friendName: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+
 });

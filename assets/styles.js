@@ -14,6 +14,7 @@ const GlobalStyles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+    paddingTop: 40,
   },
   title: {
     fontSize: 36,
