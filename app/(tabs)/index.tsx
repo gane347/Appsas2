@@ -1,21 +1,15 @@
 import { Image } from 'expo-image';
-import { Platform, StyleSheet, View, Text, TouchableOpacity, FlatList, TextInput  } from 'react-native';
+import { FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
-import { Collapsible } from '@/components/Collapsible';
-import { ExternalLink } from '@/components/ExternalLink';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
-import { IconSymbol } from '@/components/ui/IconSymbol';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase } from '../../components/supabase';
-import { Pedometer } from 'expo-sensors';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
-import Alert, { ALERT_TYPE, Toast, AlertNotificationRoot } from 'react-native-alert-notification';
-//import { StepNotifications } from '../StepNotifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import { Pedometer } from 'expo-sensors';
+import React, { useEffect, useState } from 'react';
+import { AlertNotificationRoot } from 'react-native-alert-notification';
+import GlobalStyles from '../../assets/styles';
+import { supabase } from '../../components/supabase';
 
 export default function TabTwoScreen() {
     const [isPedometerAvailable, setIsPedometerAvailable] = useState('checking');
@@ -114,9 +108,19 @@ export default function TabTwoScreen() {
                     const { data: { user }, error: userError } = await supabase.auth.getUser();
 
                     if (userError || !user) {
-                        console.log('Error fetching authenticated user:', userError);
-                        return;
-                    }
+                    console.log('User session missing or expired, logging out...');
+                    
+                    // Clear local storage
+                    await AsyncStorage.clear();
+                    
+                    // Perform Supabase sign out
+                    await supabase.auth.signOut();
+
+                    // Redirect to login screen
+                    router.replace('/login'); // Use `replace` so they can't go back
+
+                    return;
+        }
 
                     console.log('Auth user email:', user.email);
 
@@ -375,13 +379,13 @@ export default function TabTwoScreen() {
           </View>
       );
 }
-import GlobalStyles from '../../assets/styles';
 
 const styles = StyleSheet.create({
   homeContainer: {
     ...GlobalStyles.container,
         backgroundColor: GlobalStyles.colors.background,
         padding: 0,
+        marginTop: 0,
   },
   title: {
     ...GlobalStyles.title,

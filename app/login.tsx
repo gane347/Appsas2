@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { View, TextInput, Text, Alert, ImageBackground, TouchableOpacity, StyleSheet, Dimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase } from '../components/supabase';
+import { router } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Alert, Dimensions, ImageBackground, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import GlobalStyles from '../assets/styles';
-import { router } from 'expo-router';
+import { supabase } from '../components/supabase';
 
 
 const LoginScreen = ({ navigation }: any) => {
@@ -38,7 +38,7 @@ const LoginScreen = ({ navigation }: any) => {
             console.log('Error restoring session:', error);
           } else if (data.session) {
             console.log('User session restored:', data.session.user);
-            router.replace('/(tabs)/home');
+            router.replace('/');
           }
         }
       } catch (error) {
@@ -86,7 +86,7 @@ const LoginScreen = ({ navigation }: any) => {
           await AsyncStorage.setItem('rememberUser', 'true');
           await AsyncStorage.setItem('session', JSON.stringify(authData.session));
         }
-        router.replace('/(tabs)/home');
+        router.replace('/');
       }
     } catch (error) {
       console.error('Error logging in:', error);
@@ -110,7 +110,7 @@ const LoginScreen = ({ navigation }: any) => {
   };
 
   return (
-    <View style={{width:"100%", height:"100%"}}>
+    <View style={[{width: '100%', height: '100%'}, styles.background]}>
     <ImageBackground resizeMode="cover"
                      source={require('../assets/images/3835.jpg')}
                      style={styles.background}
@@ -194,8 +194,10 @@ const styles = StyleSheet.create({
   loginContainer: {
     ...GlobalStyles.container,
     justifyContent: 'center',
+    alignItems: 'center',
     width: '100%',
-    height: '100%',
+    margin: 'auto',
+    marginTop: Dimensions.get('window').height * 0.1,
   },
   title: {
     ...GlobalStyles.title,
