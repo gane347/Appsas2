@@ -7,6 +7,10 @@ import Activity from '../components/classes/Activity';
 import Person from '../components/classes/Person';
 import { router } from 'expo-router';
 
+import * as Location from 'expo-location';
+import MapView, { Marker, Polyline } from 'react-native-maps';
+import Icon from '@expo/vector-icons/MaterialIcons';
+
 const ActivityScreen = ({ navigation }) => {
   const [activity, setActivity] = useState(() => new Activity(new Person()));
   const [duration, setDuration] = useState(0);
@@ -14,6 +18,10 @@ const ActivityScreen = ({ navigation }) => {
   const [steps, setSteps] = useState(0); // Start with 0 steps when the activity starts
   const [calories, setCalories] = useState(0);
   const [speed, setSpeed] = useState(0);
+
+  const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [route, setRoute] = useState([]);
 
   useEffect(() => {
     let interval;
@@ -53,12 +61,55 @@ const ActivityScreen = ({ navigation }) => {
       setDistance(activity.distance);
       setCalories(activity.caloriesBurnt);
     }, 1000);
+    const getLocationPermission = async () => {
+          let { status } = await Location.requestForegroundPermissionsAsync();
+          if (status !== 'granted') {
+            alert('Permission to access location was denied');
+            return;
+          }
+
+          // Start tracking the location
+          Location.watchPositionAsync(
+            {
+              accuracy: Location.Accuracy.High,
+              timeInterval: 1000, // Update every second
+              distanceInterval: 1, // Update when user moves at least 1 meter
+            },
+            (newLocation) => {
+              const { latitude, longitude } = newLocation.coords;
+
+              // Add the new location to the route array
+              setRoute((prevRoute) => [...prevRoute, { latitude, longitude }]);
+              setLocation(newLocation);
+            }
+          );
+        };
+    getLocationPermission();
+    async function getCurrentLocation() {
+      let { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setErrorMsg('Permission to access location was denied');
+        return;
+      }
+
+      let location = await Location.getCurrentPositionAsync({});
+      setLocation(location);
+    }
+
+    getCurrentLocation();
 
     return () => {
       if (stepSubscription) stepSubscription.remove();
       clearInterval(interval);
     };
   }, []);
+
+  let text = 'Waiting...';
+  if (errorMsg) {
+    text = errorMsg;
+  } else if (location) {
+    text = JSON.stringify(location);
+  }
 
   const handleSaveActivity = () => {
     Alert.alert(
@@ -105,6 +156,7 @@ const ActivityScreen = ({ navigation }) => {
 
       const { error } = await supabase.from('ACTIVITY').insert([activityData]);
 
+      saveRouteToDatabase(activityData.id, route);
       if (error) {
         console.error('Error inserting activity:', error);
       } else {
@@ -116,7 +168,28 @@ const ActivityScreen = ({ navigation }) => {
     }
   };
 
+  const saveRouteToDatabase = async (activityId, route) => {
+    try {
+      // Assuming `route` is an array of { latitude, longitude }
+      const routeData = route.map((point, index) => ({
+        activity_id: activityId,  // Link the route to the activity
+        latitude: point.latitude,
+        longitude: point.longitude,
+        sequence: index + 1,  // Sequence is the order of the point in the route
+      }));
 
+      // Insert the route data into the ROUTE table
+      const { data, error } = await supabase.from('ROUTE').insert(routeData);
+
+      if (error) {
+        console.error('Error saving route:', error);
+      } else {
+        console.log('Route saved successfully:', data);
+      }
+    } catch (error) {
+      console.error('Error saving route to database:', error);
+    }
+  };
   const formatDuration = (totalSeconds) => {
     const seconds = Math.floor(totalSeconds); // Ensure it's always an integer
     const minutes = Math.floor(seconds / 60);
@@ -149,9 +222,36 @@ const ActivityScreen = ({ navigation }) => {
           </View>
       </View>
       <View style={styles.container}>
-          <View style={styles.square2}>
+          <View style={styles.square1}>
             <Text style={styles.infoText}>STEPS</Text>
             <Text style={styles.infoText}>{steps}</Text>
+          </View>
+          <View style={styles.square1}>
+            {location && (
+                <MapView
+                  style={styles.map}
+                  initialRegion={{
+                    latitude: location.coords.latitude,
+                    longitude: location.coords.longitude,
+                    latitudeDelta: 0.01,
+                    longitudeDelta: 0.01,
+                  }}
+                >
+                  <Marker
+                    coordinate={{
+                      latitude: location.coords.latitude,
+                      longitude: location.coords.longitude,
+                    }}
+                  >
+                    <Icon name="location-on" size={30} color='#feb83d' />
+                    <Polyline
+                    coordinates={route} // Use the route array to plot the path
+                    strokeColor="blue" // Path color
+                    strokeWidth={5} // Path width
+                  />
+                  </Marker>
+                </MapView>
+              )}
           </View>
       </View>
 
@@ -226,14 +326,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 10,
-  },
-  square2: {
-      width: "50%", // Two squares per row
-      borderTopWidth: 1,
-      justifyContent: "center",
-      alignItems: "center",
-      marginBottom: 20,
-      padding: 20,
   },
   button: {
       ...GlobalStyles.button,
@@ -351,5 +443,11 @@ cancelButton: {
     padding: 10,
     margin: 0,
     width: "100%",
+    },
+    map : {
+      width: '100%',
+      height: '100%',
+      borderRadius: 50,
+
     },
 });

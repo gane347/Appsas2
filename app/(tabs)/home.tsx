@@ -7,6 +7,7 @@ import ParallaxScrollView from '@/components/ParallaxScrollView';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { IconSymbol } from '@/components/ui/IconSymbol';
+import MapView, { Polyline } from 'react-native-maps';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -24,6 +25,7 @@ export default function TabTwoScreen() {
         const [caloriesBurned, setCaloriesBurned] = useState(0);
         const [username, setUsername] = useState(null);
         const [posts, setPosts] = useState([]);
+        const [activityRoutes, setActivityRoutes] = useState({});
         const [loading, setLoading] = useState(false);
         const [likedPosts, setLikedPosts] = useState(new Set()); // Store liked post IDs for efficient checking
         const [searchText, setSearchText] = useState('');
@@ -147,6 +149,7 @@ export default function TabTwoScreen() {
                             .select(`
                                    *,
                                    ACTIVITY (
+                                       id,
                                        duration,
                                        step_count,
                                        distance,
@@ -166,6 +169,7 @@ export default function TabTwoScreen() {
                             .select(`
                                    *,
                                    ACTIVITY (
+                                       id,
                                        duration,
                                        step_count,
                                        distance,
@@ -204,6 +208,7 @@ export default function TabTwoScreen() {
                                 .select(`
                                        *,
                                        ACTIVITY (
+                                           id,
                                            duration,
                                            step_count,
                                            distance,
@@ -243,6 +248,21 @@ export default function TabTwoScreen() {
                         await fetchLikes(userUsername);
 
                         setPosts(uniquePosts);
+
+                        const routes = {};
+                        for (const post of uniquePosts) {
+                          if (post.activity) { // Ensure activity and id exist
+                            const routeData = await fetchRoute(post.activity);
+                            if (routeData && routeData.length > 0) {
+                              console.log(`Loaded route for activity ${post.activity} with ${routeData.length} points`);
+                              routes[post.activity] = routeData;
+                            }
+                          } else {
+                            console.log(`Activity or activity.id is missing for post:`, post);
+                          }
+                        }
+
+                    setActivityRoutes(routes);
                     }
                 } catch (error) {
                     console.error('Error in fetchData:', error);
@@ -258,6 +278,82 @@ export default function TabTwoScreen() {
                 }
             };
         }, []);
+        const fetchRoute = async (activityId) => {
+            try {
+              const { data, error } = await supabase
+                .from('ROUTE')
+                .select('latitude, longitude, sequence')
+                .eq('activity_id', activityId)
+                .order('sequence', { ascending: true });
+
+              if (error) {
+                console.error(`Error fetching route for activity ${activityId}:`, error);
+                return [];
+              }
+
+              // Make sure data exists, has items, and values are numbers
+              if (!data || data.length === 0) {
+                console.log(`No route data for activity ${activityId}`);
+                return [];
+              }
+
+              // Convert string values to numbers if needed and validate coordinates
+              const validPoints = data.map(({ latitude, longitude }) => ({
+                latitude: typeof latitude === 'string' ? parseFloat(latitude) : latitude,
+                longitude: typeof longitude === 'string' ? parseFloat(longitude) : longitude,
+              })).filter(point =>
+                !isNaN(point.latitude) &&
+                !isNaN(point.longitude) &&
+                Math.abs(point.latitude) <= 90 &&
+                Math.abs(point.longitude) <= 180
+              );
+
+              console.log(`Activity ${activityId} route: ${validPoints.length} valid points out of ${data.length}`);
+              return validPoints;
+            } catch (err) {
+              console.error(`Exception in fetchRoute for activity ${activityId}:`, err);
+              return [];
+            }
+          };
+      const getInitialRegion = (activityId) => {
+          const route = activityRoutes[activityId] || [];
+          if (route.length > 0) {
+            // Calculate the bounding box for all coordinates
+            let minLat = route[0].latitude;
+            let maxLat = route[0].latitude;
+            let minLng = route[0].longitude;
+            let maxLng = route[0].longitude;
+
+            route.forEach(coord => {
+              minLat = Math.min(minLat, coord.latitude);
+              maxLat = Math.max(maxLat, coord.latitude);
+              minLng = Math.min(minLng, coord.longitude);
+              maxLng = Math.max(maxLng, coord.longitude);
+            });
+
+            // Calculate center and deltas
+            const centerLat = (minLat + maxLat) / 2;
+            const centerLng = (minLng + maxLng) / 2;
+            // Add some padding
+            const latDelta = (maxLat - minLat) * 1.2 || 0.01;
+            const lngDelta = (maxLng - minLng) * 1.2 || 0.01;
+
+            return {
+              latitude: centerLat,
+              longitude: centerLng,
+              latitudeDelta: Math.max(latDelta, 0.01),
+              longitudeDelta: Math.max(lngDelta, 0.01),
+            };
+          }
+
+          // Default region if no route exists
+          return {
+            latitude: 37.78825,
+            longitude: -122.4324,
+            latitudeDelta: 0.01,
+            longitudeDelta: 0.01,
+          };
+        };
         const fetchLikes = async (currentUsername) => {
             if (!currentUsername) return;
 
@@ -352,12 +448,24 @@ export default function TabTwoScreen() {
 
                               {/* Activity Data */}
                               <View style={styles.activityContainer}>
-                                  <Text style={styles.activityText}>⏱ {post.ACTIVITY?.duration || '0'} mins</Text>
+                                  <Text style={styles.activityText}>⏱ {post.ACTIVITY?.duration || '0'} s</Text>
                                   <Text style={styles.activityText}>🚶‍♂️ {post.ACTIVITY?.step_count || '0'} steps</Text>
                                   <Text style={styles.activityText}>📏 {post.ACTIVITY?.distance.toFixed(2) || '0'} km</Text>
                                   <Text style={styles.activityText}>🔥 {post.ACTIVITY?.calories_burned || '0'} cal</Text>
                               </View>
-
+                                {/* Map */}
+                                {activityRoutes[post.ACTIVITY?.id]?.length > 0 && (
+                                  <MapView
+                                    style={styles.map}
+                                    initialRegion={getInitialRegion(post.ACTIVITY?.id)}
+                                  >
+                                    <Polyline
+                                      coordinates={activityRoutes[post.ACTIVITY?.id]}
+                                      strokeColor="#3498db"
+                                      strokeWidth={5}
+                                    />
+                                  </MapView>
+                                )}
                               {/* Like button */}
                               <TouchableOpacity style={styles.likesRow} onPress={() => toggleLike(post.id)}>
                                   <Icon
@@ -522,6 +630,11 @@ const styles = StyleSheet.create({
           paddingHorizontal: 10,
         },
 
+      map: {
+        height: 150,
+        marginVertical: 10,
+        borderRadius: 8,
+      },
 });
 const alertNotificationColors = [
   { //light mode
