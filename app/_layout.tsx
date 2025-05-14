@@ -34,10 +34,6 @@ export default function RootLayout() {
           name="recordActivity"
           options={{ headerShown: false }} //
         />
-        <Stack.Screen
-          name="login"
-          options={{ headerShown: false }} //
-        />
       </Stack>
       <StatusBar style="auto" />
     </ThemeProvider>

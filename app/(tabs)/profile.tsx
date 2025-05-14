@@ -1,9 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Alert, FlatList, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { View, Text, Image, TouchableOpacity, ActivityIndicator, FlatList, StyleSheet, Alert } from 'react-native';
 import { supabase } from '../../components/supabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
 
 
 const ProfileScreen = ({ route, navigation }: any) => {
@@ -302,7 +303,7 @@ const ProfileScreen = ({ route, navigation }: any) => {
   const handleLogout = async () => {
     await supabase.auth.signOut();
     await AsyncStorage.multiRemove(['rememberUser', 'userSession']);
-    router.replace('/login');
+    router.replace('/');
   };
 
   // Friend Button Component
