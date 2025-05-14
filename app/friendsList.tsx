@@ -2,12 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, Image, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { supabase } from '../components/supabase';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 
 const FriendsScreen = ({ route, navigation }: any) => {
-  // Extract the username from route params and log it to check if it's being received
-  const usernameFromRoute = route?.params?.username;
-  console.log("FriendsScreen received username from route:", usernameFromRoute);
+  const { username: usernameFromRoute } = useLocalSearchParams();
 
   const [friends, setFriends] = useState<any[]>([]);
   const [friendRequests, setFriendRequests] = useState<any[]>([]);
@@ -17,7 +15,7 @@ const FriendsScreen = ({ route, navigation }: any) => {
 
   useEffect(() => {
     fetchFriends();
-  }, [usernameFromRoute]); // Re-run when username param changes
+  }, [usernameFromRoute, currentUserUsername]); // Re-run when username param changes
 
   const fetchFriends = async () => {
     setLoading(true);
@@ -46,15 +44,13 @@ const FriendsScreen = ({ route, navigation }: any) => {
 
       const userUsername = userData.username;
       setCurrentUserUsername(userUsername);
+      setIsOwnProfile(usernameFromRoute === userUsername);
 
       // IMPORTANT: Use the route parameter if it exists, and only fall back to current user if needed
       // Store in a local variable for immediate use in this function
       const targetUsername = usernameFromRoute || userUsername;
       console.log("Using target username for friends fetch:", targetUsername);
 
-      // Check if viewing own profile - use the local variable for consistent behavior
-      const viewingOwnProfile = targetUsername === userUsername;
-      setIsOwnProfile(viewingOwnProfile);
 
       // Step 1: Fetch accepted friendships where this user is user1
       const { data: sent, error: sentError } = await supabase
@@ -102,8 +98,7 @@ const FriendsScreen = ({ route, navigation }: any) => {
       if (userError) console.error('Error fetching friend user data:', userError);
 
       // Step 5: Fetch friend requests - only if viewing own profile
-      // Use the local viewingOwnProfile variable, not the state variable
-      if (viewingOwnProfile) {
+      if (isOwnProfile) {
         const { data: requests, error: reqError } = await supabase
           .from('FRIEND')
           .select('*')
@@ -178,7 +173,7 @@ const FriendsScreen = ({ route, navigation }: any) => {
   const renderFriend = ({ item }: any) => (
     <TouchableOpacity
       style={styles.friendCard}
-      onPress={() => router.push('/(tabs)/profile', { username: item.username })}
+      onPress={() => router.push(`/profile?username=${item.username}`)}
     >
       <Image
         source={{ uri: item.picture_url || 'https://fastly.picsum.photos/id/295/100/100.jpg?hmac=94ML4pZHH5noxaWO7PZQRVND7lKEGB7yzirdjMxqEvI' }}
@@ -191,7 +186,7 @@ const FriendsScreen = ({ route, navigation }: any) => {
   const renderFriendRequest = ({ item }: any) => (
     <TouchableOpacity
       style={styles.friendCard}
-      onPress={() => router.push('/(tabs)/profile', { username: item.username })}
+      onPress={() => router.push(`/profile?username=${item.username}`)}
     >
       <Image
         source={{ uri: item.picture_url || 'https://fastly.picsum.photos/id/295/100/100.jpg?hmac=94ML4pZHH5noxaWO7PZQRVND7lKEGB7yzirdjMxqEvI' }}
@@ -227,7 +222,7 @@ const FriendsScreen = ({ route, navigation }: any) => {
               data={friendRequests}
               renderItem={renderFriendRequest}
               keyExtractor={(item) => item.username}
-              style={{ paddingHorizontal: 20, marginBottom: -300, padding: 0 }}
+              style={{ paddingHorizontal: 20, marginBottom: -300, paddingTop: 20 }}
             />
           )}
         </>
@@ -240,7 +235,7 @@ const FriendsScreen = ({ route, navigation }: any) => {
           data={friends}
           renderItem={renderFriend}
           keyExtractor={(item) => item.username}
-          style={{ paddingHorizontal: 20 }}
+          style={{ paddingHorizontal: 20, paddingTop: 20 }}
         />
       )}
     </View>

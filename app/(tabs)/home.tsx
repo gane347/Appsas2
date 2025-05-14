@@ -343,7 +343,7 @@ export default function TabTwoScreen() {
                       renderItem={({ item: post }) => (
                           <View style={styles.postContainer}>
                               <Text style={styles.postTitle}>{post.title || 'Untitled'}</Text>
-                              <TouchableOpacity style={{flexDirection: 'row'}} onPress={() => router.push(`/profile?username=${searchText}`)}>
+                              <TouchableOpacity style={{flexDirection: 'row'}} onPress={() => router.push(`/profile?username=${post.user}`)}>
                                   <Image source={{ uri: post.USER?.picture_url }} style={{width: 20, height: 20, borderRadius: 50}} />
                                   <Text style={styles.postUser}>@{post.user}</Text>
                                   <Text style={styles.postUser}>{post.ACTIVITY?.date || 'No date'}</Text>

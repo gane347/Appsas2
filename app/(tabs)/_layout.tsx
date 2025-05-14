@@ -7,6 +7,8 @@ import { IconSymbol } from '@/components/ui/IconSymbol';
 import TabBarBackground from '@/components/ui/TabBarBackground';
 import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { router } from 'expo-router';
+
 
 import Icon from '@expo/vector-icons/MaterialIcons';
 
@@ -44,9 +46,17 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="profile"
+        dangerouslySingular
+        listeners={{
+                  tabPress: (e) => {
+                    // Prevent default action and navigate to "profile" without params
+                    e.preventDefault();
+                    router.push("/profile");
+                  },
+                }}
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color }) => <Icon size={28} name="person" color={color} />,
+          tabBarIcon: ({ color }) => <Icon size={28} name="person" color={color}  />,
         }}
       />
       <Tabs.Screen

@@ -22,6 +22,18 @@ export default function RootLayout() {
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="+not-found" />
+        <Stack.Screen
+          name="friendsList"
+          options={{ headerShown: false }} //
+        />
+        <Stack.Screen
+          name="settings"
+          options={{ headerShown: false }} //
+        />
+        <Stack.Screen
+          name="recordActivity"
+          options={{ headerShown: false }} //
+        />
       </Stack>
       <StatusBar style="auto" />
     </ThemeProvider>

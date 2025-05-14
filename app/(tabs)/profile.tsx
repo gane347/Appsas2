@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ActivityIndicator, FlatList, StyleSheet } from 'react-native';
+import { View, Text, Image, TouchableOpacity, ActivityIndicator, FlatList, StyleSheet, Alert } from 'react-native';
 import { supabase } from '../../components/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
+
 
 const ProfileScreen = ({ route, navigation }: any) => {
   const [viewerUsername, setViewerUsername] = useState<string | null>(null);
@@ -18,63 +20,64 @@ const ProfileScreen = ({ route, navigation }: any) => {
   });
   const [posts, setPosts] = useState([]);
   const [likedPosts, setLikedPosts] = useState(new Set());
-  const { username: username } = useLocalSearchParams();
+  const { username } = useLocalSearchParams();
 
 
   // Combined useEffect for initial data loading
   useEffect(() => {
     let isMounted = true;
-
-    const loadProfileData = async () => {
-      try {
-        setLoading(true);
-
-        // 1. Get the authenticated user
-        const { data: { user }, error: userError } = await supabase.auth.getUser();
-
-        if (userError || !user) {
-          console.log('Error fetching authenticated user:', userError);
-          setProfileUsername("User not found");
-          setLoading(false);
-          return;
-        }
-
-        // 2. Get the viewer's username
-        const viewerUsernameData = await getCurrentUsername(user.email);
-        setViewerUsername(viewerUsernameData);
-
-        // 3. Determine which profile to show (from route params or default to current user)
-        // Safely access route parameters
-        const targetUsername = profileUsername || viewerUsernameData;
-        setProfileUsername(targetUsername);
-        setIsOwnProfile(targetUsername === viewerUsernameData);
-
-        if (targetUsername) {
-          // 4. Fetch user profile data (name, picture)
-          await fetchUserProfile(targetUsername);
-
-          // 5. Fetch user statistics
-          await fetchStats(targetUsername);
-
-          // 6. Fetch posts and likes
-          await fetchPostsAndLikes(targetUsername, viewerUsernameData);
-        }
-      } catch (error) {
-        console.error('Error loading profile data:', error);
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
     loadProfileData();
-
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [username]);
 
+  const loadProfileData = async () => {
+        try {
+          setLoading(true);
+
+          // 1. Get the authenticated user
+          const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+          if (userError || !user) {
+            console.log('Error fetching authenticated user:', userError);
+            setProfileUsername("User not found");
+            setLoading(false);
+            return;
+          }
+
+          // 2. Get the viewer's username
+          const viewerUsernameData = await getCurrentUsername(user.email);
+          setViewerUsername(viewerUsernameData);
+
+          // 3. Determine which profile to show (from route params or default to current user)
+          // Safely access route parameters
+          const targetUsername = username || viewerUsernameData;
+          setProfileUsername(targetUsername);
+          setIsOwnProfile(!username || username === viewerUsernameData);
+
+          if (targetUsername) {
+            const userExists = await fetchUserProfile(targetUsername);
+
+            if (userExists) {
+                // Only fetch stats and posts if user exists
+                await fetchStats(targetUsername);
+                await fetchPostsAndLikes(targetUsername, viewerUsernameData);
+              } else {
+                // Reset stats and posts for non-existent user
+                setStats({ distance: 0, steps: 0, calories: 0 });
+                setPosts([]);
+              }
+          }
+      setLoading(false);
+        } catch (error) {
+          console.error('Error loading profile data:', error);
+        } finally {
+          if (isMounted) {
+            setLoading(false);
+          }
+        }
+      };
   // Helper function to get username from email
   const getCurrentUsername = async (email: string) => {
     const { data, error } = await supabase
@@ -93,11 +96,18 @@ const ProfileScreen = ({ route, navigation }: any) => {
       .eq('username', username)
       .single();
 
-    if (!error && data) {
-      setUserInfo(data);
+
+  if (error) {
+    if (error.code === 'PGRST116') { // No rows returned
+      setUserInfo({ name: 'User not found', picture_url: null });
     } else {
       console.error('Error fetching user profile:', error);
+      setUserInfo({ name: 'Error loading profile', picture_url: null });
     }
+    return false;
+  }
+  setUserInfo(data); // Set the user info for existing profiles
+    return true; // Indicate success
   };
 
   // Helper function to fetch user statistics
@@ -313,18 +323,34 @@ const ProfileScreen = ({ route, navigation }: any) => {
 
         if (existing) {
           if (existing.status === 'pending') {
-            setButtonText('Request Sent');
-            setDisabled(true);
+            if (existing.user1 === viewerUsername) {
+              // 👇 You sent the request
+              setButtonText('Request Sent');
+            } else {
+              // 👇 They sent you the request
+              setButtonText('Accept Request');
+            }
           } else if (existing.status === 'accepted') {
             setButtonText('Already Friends');
-            setDisabled(true);
           }
         }
       };
 
       checkFriendshipStatus();
     }, [viewerUsername, profileUsername]);
-
+    const handleButtonPress = () => {
+        if (buttonText === 'Add Friend') {
+            sendFriendRequest();
+        } else if (buttonText === 'Accept Request') {
+            acceptFriendRequest();
+        } else if (buttonText === 'Already Friends') {
+            // Remove Friend
+            removeFriend();
+        } else if (buttonText === 'Request Sent') {
+            // Unsend Request
+            unsendFriendRequest();
+        }
+    }
     const sendFriendRequest = async () => {
       if (!viewerUsername || !profileUsername) return;
 
@@ -336,14 +362,92 @@ const ProfileScreen = ({ route, navigation }: any) => {
 
       if (!insertError) {
         setButtonText('Request Sent');
-        setDisabled(true);
       } else {
         console.error('Error sending friend request:', insertError);
       }
     };
+    const unsendFriendRequest = async () => {
+      if (!viewerUsername || !profileUsername) return;
+    const { data: existing, error } = await supabase
+        .from('FRIEND')
+        .select('*')
+        .or(
+          `and(user1.eq.${viewerUsername},user2.eq.${profileUsername}),and(user1.eq.${profileUsername},user2.eq.${viewerUsername})`
+        )
+        .maybeSingle();
 
+      // Check if there's an existing 'pending' request
+      if (existing && existing.status === 'pending') {
+        const { error: deleteError } = await supabase
+          .from('FRIEND')
+          .delete()
+          .match({
+            user1: existing.user1,
+            user2: existing.user2,
+            status: 'pending',
+          });
+
+        if (!deleteError) {
+          setButtonText('Add Friend'); // Reset button text after deleting
+        } else {
+          console.error('Error deleting friend request:', deleteError);
+        }
+      } else {
+        console.log('No pending request found to delete');
+      }
+    };
+    const removeFriend = async () => {
+      if (!viewerUsername || !profileUsername) return;
+
+      // Show the confirmation alert
+      Alert.alert(
+        "Are you sure?", // Title
+        "Do you want to remove this user from your friends?", // Message
+        [
+          {
+            text: "No", // Button for 'No' action
+            onPress: () => console.log("Friend removal canceled"),
+            style: "cancel", // Style for 'No' button
+          },
+          {
+            text: "Yes", // Button for 'Yes' action
+            onPress: async () => {
+              // Proceed to remove friend
+              const { data: existing, error } = await supabase
+                .from('FRIEND')
+                .select('*')
+                .or(
+                  `and(user1.eq.${viewerUsername},user2.eq.${profileUsername}),and(user1.eq.${profileUsername},user2.eq.${viewerUsername})`
+                )
+                .maybeSingle();
+
+              // If a friendship exists, remove it
+              if (existing && existing.status === 'accepted') {
+                const { error: deleteError } = await supabase
+                  .from('FRIEND')
+                  .delete()
+                  .match({
+                    user1: existing.user1,
+                    user2: existing.user2,
+                    status: 'accepted',
+                  });
+
+                if (!deleteError) {
+                  setButtonText('Add Friend'); // Reset button text after removal
+                  console.log('Friend removed successfully');
+                } else {
+                  console.error('Error removing friend:', deleteError);
+                }
+              } else {
+                console.log('No active friendship found to remove');
+              }
+            },
+          },
+        ],
+      );
+    };
     return (
-      <TouchableOpacity style={styles.button} onPress={sendFriendRequest} disabled={disabled}>
+      <TouchableOpacity style={styles.button} onPress={handleButtonPress} disabled={disabled}>
         <Text style={styles.buttonText}>{buttonText}</Text>
       </TouchableOpacity>
     );
@@ -352,7 +456,7 @@ const ProfileScreen = ({ route, navigation }: any) => {
   // Function to navigate to friends list with correct parameters
   const navigateToFriendsList = () => {
     // Make sure we're passing the current profile's username, not the viewer's
-    router.navigate('friendsList', { username: profileUsername });
+    router.push(`/friendsList?username=${profileUsername}`);
   };
 
   return (
