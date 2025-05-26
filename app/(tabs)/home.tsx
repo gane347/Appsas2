@@ -411,8 +411,23 @@ export default function TabTwoScreen() {
                                         placeholder="Search..."
                                         value={searchText}
                                         onChangeText={setSearchText}
-                                        onSubmitEditing={() => router.push(`/profile?username=${searchText}`)}
+                                        onSubmitEditing={async () => {
+                                            if (!searchText) return;
+
+                                            const { data, error } = await supabase
+                                                .from('USER')
+                                                .select('username')
+                                                .or(`username.eq.${searchText},email.eq.${searchText}`)
+                                                .single();
+
+                                            if (error || !data) {
+                                                alert('User not found');
+                                                return;
+                                            }
+                                            router.push(`/profile?username=${data.username}`);
+                                        }}
                                         returnKeyType="search"
+                                        autoCapitalize="none"
                                       />
                                       <Icon name="magnify" size={25} onPress={() => router.push(`/profile?username=${searchText}`)} />
                                   </View>
