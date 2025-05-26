@@ -260,9 +260,25 @@ const ActivityScreen = ({ navigation }) => {
           <Text style={styles.buttonText}>Finish</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.button} onPress={() => router.replace('/(tabs)/home')}>
-          <Text style={styles.buttonText}>Go Back</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+              style={styles.button}
+              onPress={() => {
+                  Alert.alert(
+                      'Confirm Exit',
+                      'Are you sure you want to stop recording this activity and go back?',
+                      [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                              text: 'Yes',
+                              style: 'destructive',
+                              onPress: () => router.replace('/(tabs)/home'),
+                          },
+                      ]
+                  );
+              }}
+          >
+              <Text style={styles.buttonText}>Go Back</Text>
+          </TouchableOpacity>
       </View>
     </View>
   );
