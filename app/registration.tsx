@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, TextInput, Text, Alert, TouchableOpacity, StyleSheet } from 'react-native';
 import { supabase } from '../components/supabase';
 import GlobalStyles from '../assets/styles.js';
+import { router } from 'expo-router';
 
 const RegisterScreen = ({ navigation }: any) => {
   const [username, setUsername] = useState('');
@@ -198,7 +199,7 @@ const RegisterScreen = ({ navigation }: any) => {
 
         <View style={styles.signupContainer}>
           <Text style={styles.signupText}>Already have an account? </Text>
-          <Text style={styles.signupLink} onPress={() => navigation.replace('Login')}>
+          <Text style={styles.signupLink} onPress={() => router.push('/')}>
             Log in
           </Text>
         </View>
