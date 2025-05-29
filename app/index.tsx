@@ -204,6 +204,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: Dimensions.get('window') * 0.3,
     fontWeight: 'bold',
+    marginTop: 100,
   },
   input: {
     ...GlobalStyles.input,

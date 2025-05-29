@@ -21,7 +21,7 @@ const ViewActivities = ({ navigation }: any) => {
   const [selectedActivityId, setSelectedActivityId] = useState(null);
   const [postTitle, setPostTitle] = useState('Activity Share');
   const [postDescription, setPostDescription] = useState('Check out my activity!');
-
+  const [visibility, setVisibility] = useState(3); // Default to public
   useEffect(() => {
     const fetchUserData = async () => {
       setLoading(true);
@@ -188,7 +188,7 @@ const ViewActivities = ({ navigation }: any) => {
           user: username,
           title: postTitle,
           description: postDescription,
-          visibility: 3,
+          visibility: visibility,
           activity: selectedActivityId,
           created_at: new Date().toISOString()
         }])
@@ -300,7 +300,27 @@ const ViewActivities = ({ navigation }: any) => {
               multiline
               numberOfLines={4}
             />
-
+            <View style={styles.pickerContainer}>
+              <Text style={styles.pickerLabel}>Visibility:</Text>
+              <TouchableOpacity
+                style={[styles.visibilityOption, visibility === 3 && styles.selectedVisibility]}
+                onPress={() => setVisibility(3)}
+              >
+                <Text style={[styles.visibilityText, visibility === 3 && styles.selectedVisibilityText]}>Public</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.visibilityOption, visibility === 2 && styles.selectedVisibility]}
+                onPress={() => setVisibility(2)}
+              >
+                <Text style={[styles.visibilityText, visibility === 2 && styles.selectedVisibilityText]}>Friends Only</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.visibilityOption, visibility === 1 && styles.selectedVisibility]}
+                onPress={() => setVisibility(1)}
+              >
+                <Text style={[styles.visibilityText, visibility === 1 && styles.selectedVisibilityText]}>Private</Text>
+              </TouchableOpacity>
+            </View>
             <View style={styles.modalButtons}>
               <TouchableOpacity
                 style={[styles.modalButton, styles.cancelButton]}
@@ -440,7 +460,41 @@ const styles = StyleSheet.create({
     marginHorizontal: 5,
   },
   cancelButton: {
-    backgroundColor: '#ccc',
+      ...GlobalStyles.button,
+      flexDirection: 'row',
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingVertical: 8,
+      paddingHorizontal: 15,
+      borderRadius: 20,
+      alignSelf: 'flex-end',
+      gap: 5,
+      backgroundColor: '#ccc',
+  },
+  pickerContainer: {
+    marginTop: 10,
+    marginBottom: 15,
+  },
+  pickerLabel: {
+    fontSize: 16,
+    marginBottom: 8,
+    fontWeight: '500',
+  },
+  visibilityOption: {
+    padding: 10,
+    marginVertical: 4,
+    borderRadius: 5,
+    backgroundColor: '#f0f0f0',
+  },
+  selectedVisibility: {
+    backgroundColor: GlobalStyles.colors.primary,
+  },
+  visibilityText: {
+    textAlign: 'center',
+    fontSize: 14,
+  },
+  selectedVisibilityText: {
+    color: 'white',
   },
 });
 
