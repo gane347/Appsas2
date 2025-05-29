@@ -94,8 +94,9 @@ const GlobalStyles = StyleSheet.create({
   },
   navBarButtonText: {
     color: '#ffffff',
-    fontSize: 7,  // Smaller font size for smaller button
+    fontSize: 14,  // Smaller font size for smaller button
     fontWeight: 'bold',
+    fontSize: 7,
   },
 
   icon: {
