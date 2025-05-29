@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
-
+import MapView, { Polyline } from 'react-native-maps';
 
 const ProfileScreen = ({ route, navigation }: any) => {
   const [viewerUsername, setViewerUsername] = useState<string | null>(null);
@@ -19,6 +19,7 @@ const ProfileScreen = ({ route, navigation }: any) => {
     calories: 0
   });
   const [posts, setPosts] = useState([]);
+  const [activityRoutes, setActivityRoutes] = useState({});
   const [likedPosts, setLikedPosts] = useState(new Set());
   const { username } = useLocalSearchParams();
 
@@ -149,6 +150,7 @@ const ProfileScreen = ({ route, navigation }: any) => {
           .select(`
             *,
             ACTIVITY (
+                id,
               duration,
               step_count,
               distance,
@@ -188,6 +190,7 @@ const ProfileScreen = ({ route, navigation }: any) => {
             .select(`
               *,
               ACTIVITY (
+                  id,
                 duration,
                 step_count,
                 distance,
@@ -214,6 +217,7 @@ const ProfileScreen = ({ route, navigation }: any) => {
           .select(`
             *,
             ACTIVITY (
+                id,
               duration,
               step_count,
               distance,
@@ -245,6 +249,20 @@ const ProfileScreen = ({ route, navigation }: any) => {
 
       setPosts(uniquePosts);
 
+      const routes = {};
+      for (const post of uniquePosts) {
+        if (post.activity) { // Ensure activity and id exist
+          const routeData = await fetchRoute(post.activity);
+          if (routeData && routeData.length > 0) {
+            console.log(`Loaded route for activity ${post.activity} with ${routeData.length} points`);
+            routes[post.activity] = routeData;
+          }
+        } else {
+          console.log(`Activity or activity.id is missing for post:`, post);
+        }
+      }
+
+      setActivityRoutes(routes);
       // Fetch liked posts for the viewer
       if (viewerUser) {
         const { data: likesData, error: likesError } = await supabase
@@ -263,7 +281,82 @@ const ProfileScreen = ({ route, navigation }: any) => {
       console.error('Error fetching posts and likes:', error);
     }
   };
+const fetchRoute = async (activityId) => {
+    try {
+      const { data, error } = await supabase
+        .from('ROUTE')
+        .select('latitude, longitude, sequence')
+        .eq('activity_id', activityId)
+        .order('sequence', { ascending: true });
 
+      if (error) {
+        console.error(`Error fetching route for activity ${activityId}:`, error);
+        return [];
+      }
+
+      // Make sure data exists, has items, and values are numbers
+      if (!data || data.length === 0) {
+        console.log(`No route data for activity ${activityId}`);
+        return [];
+      }
+
+      // Convert string values to numbers if needed and validate coordinates
+      const validPoints = data.map(({ latitude, longitude }) => ({
+        latitude: typeof latitude === 'string' ? parseFloat(latitude) : latitude,
+        longitude: typeof longitude === 'string' ? parseFloat(longitude) : longitude,
+      })).filter(point =>
+        !isNaN(point.latitude) &&
+        !isNaN(point.longitude) &&
+        Math.abs(point.latitude) <= 90 &&
+        Math.abs(point.longitude) <= 180
+      );
+
+      console.log(`Activity ${activityId} route: ${validPoints.length} valid points out of ${data.length}`);
+      return validPoints;
+    } catch (err) {
+      console.error(`Exception in fetchRoute for activity ${activityId}:`, err);
+      return [];
+    }
+  };
+      const getInitialRegion = (activityId) => {
+          const route = activityRoutes[activityId] || [];
+          if (route.length > 0) {
+            // Calculate the bounding box for all coordinates
+            let minLat = route[0].latitude;
+            let maxLat = route[0].latitude;
+            let minLng = route[0].longitude;
+            let maxLng = route[0].longitude;
+
+            route.forEach(coord => {
+              minLat = Math.min(minLat, coord.latitude);
+              maxLat = Math.max(maxLat, coord.latitude);
+              minLng = Math.min(minLng, coord.longitude);
+              maxLng = Math.max(maxLng, coord.longitude);
+            });
+
+            // Calculate center and deltas
+            const centerLat = (minLat + maxLat) / 2;
+            const centerLng = (minLng + maxLng) / 2;
+            // Add some padding
+            const latDelta = (maxLat - minLat) * 1.2 || 0.01;
+            const lngDelta = (maxLng - minLng) * 1.2 || 0.01;
+
+            return {
+              latitude: centerLat,
+              longitude: centerLng,
+              latitudeDelta: Math.max(latDelta, 0.01),
+              longitudeDelta: Math.max(lngDelta, 0.01),
+            };
+          }
+
+          // Default region if no route exists
+          return {
+            latitude: 37.78825,
+            longitude: -122.4324,
+            latitudeDelta: 0.01,
+            longitudeDelta: 0.01,
+          };
+        };
   // Handle like/unlike toggle
   const toggleLike = async (postId) => {
     if (!viewerUsername) return; // Ensure the user is logged in
@@ -535,7 +628,19 @@ const ProfileScreen = ({ route, navigation }: any) => {
               <Text style={styles.activityText}>📏 {post.ACTIVITY?.distance.toFixed(2) || 'N/A'} km</Text>
               <Text style={styles.activityText}>🔥 {post.ACTIVITY?.calories_burned} cal</Text>
             </View>
-
+            {/* Map */}
+            {activityRoutes[post.ACTIVITY?.id]?.length > 0 && (
+              <MapView
+                style={styles.map}
+                initialRegion={getInitialRegion(post.ACTIVITY?.id)}
+              >
+                <Polyline
+                  coordinates={activityRoutes[post.ACTIVITY?.id]}
+                  strokeColor="#3498db"
+                  strokeWidth={5}
+                />
+              </MapView>
+            )}
             {/* Like button */}
             <TouchableOpacity style={styles.likesRow} onPress={() => toggleLike(post.id)}>
               <Icon
@@ -696,48 +801,48 @@ navBar: {
   width: "100%",
   },
   postContainer: {
-          backgroundColor: '#fff',
-          padding: 16,
-          marginVertical: 8,
-          marginHorizontal: 16,
-          borderRadius: 12,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.1,
-          shadowRadius: 6,
-          elevation: 3,
-          marginBottom: 20,
-        },
-        postTitle: {
-          fontSize: 20,
-          fontWeight: 'bold',
-          marginBottom: 4,
-          color: '#333',
-        },
-        postUser: {
-          fontSize: 14,
-          color: '#777',
-          marginBottom: 8,
-          marginLeft: 10,
-        },
-        postDescription: {
-          fontSize: 16,
-          color: '#555',
-          marginBottom: 12,
-        },
-        likesRow: {
-          flexDirection: 'row',
-          alignItems: 'center',
-          marginTop: 8,
-        },
-        icon: {
-          color: '#e91e63',
-          marginRight: 6,
-        },
-        likesText: {
-          fontSize: 14,
-          color: '#333',
-        },
+      backgroundColor: '#fff',
+      padding: 16,
+      marginVertical: 8,
+      marginHorizontal: 16,
+      borderRadius: 12,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.1,
+      shadowRadius: 6,
+      elevation: 3,
+      marginBottom: 20,
+    },
+    postTitle: {
+      fontSize: 20,
+      fontWeight: 'bold',
+      marginBottom: 4,
+      color: '#333',
+    },
+    postUser: {
+      fontSize: 14,
+      color: '#777',
+      marginBottom: 8,
+      marginLeft: 10,
+    },
+    postDescription: {
+      fontSize: 16,
+      color: '#555',
+      marginBottom: 12,
+    },
+    likesRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 8,
+    },
+    icon: {
+      color: '#e91e63',
+      marginRight: 6,
+    },
+    likesText: {
+      fontSize: 14,
+      color: '#333',
+    },
   friendCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -763,4 +868,10 @@ navBar: {
     fontWeight: '500',
   },
 
+  map: {
+      width: '100%',  // Add this
+    height: 150,
+    marginVertical: 10,
+    borderRadius: 8,
+  },
 });
