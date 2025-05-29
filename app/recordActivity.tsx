@@ -154,13 +154,17 @@ const ActivityScreen = ({ navigation }) => {
         userId: userData.username,  // Use the fetched username instead of user.id
       };
 
-      const { error } = await supabase.from('ACTIVITY').insert([activityData]);
+      const { data: insertedActivity, error } = await supabase
+            .from('ACTIVITY')
+            .insert([activityData])
+            .select()  // Add this to get the inserted row
+            .single(); // Get single row
 
-      saveRouteToDatabase(activityData.id, route);
       if (error) {
         console.error('Error inserting activity:', error);
       } else {
         console.log('Activity saved successfully!');
+        await saveRouteToDatabase(insertedActivity.id, route);
         router.replace('/(tabs)/home');
       }
     } catch (error) {
